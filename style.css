@@ -99,7 +99,7 @@ header p {
 }
 
 
-/* Project List */
+/* Project List - Styles for components that are also used in manual build panel */
 #project-list {
     display: grid;
     gap: 1.5rem;
