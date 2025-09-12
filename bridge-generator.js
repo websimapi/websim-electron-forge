@@ -34,6 +34,9 @@ const wss = new WebSocket.Server({ port: PORT });
 
 console.log(\`WebSocket bridge listening on ws://localhost:\${PORT}\`);
 
+// Check and install dependencies on startup
+checkDependencies();
+
 wss.on('connection', ws => {
     console.log('Client connected');
 
@@ -55,6 +58,60 @@ wss.on('connection', ws => {
     });
 });
 
+function checkDependencies() {
+    console.log('Checking system dependencies...');
+    
+    // Check for ImageMagick/GraphicsMagick
+    exec('which convert || which gm', (error, stdout, stderr) => {
+        if (error) {
+            console.log('ImageMagick/GraphicsMagick not found. Installing ImageMagick...');
+            const installCmd = process.platform === 'linux' ? 
+                'sudo apt-get update && sudo apt-get install -y imagemagick' :
+                process.platform === 'darwin' ? 
+                'brew install imagemagick' : 
+                'echo "Please install ImageMagick manually on Windows"';
+            
+            exec(installCmd, (installError) => {
+                if (installError) {
+                    console.warn('Failed to auto-install ImageMagick. You may need to install it manually.');
+                } else {
+                    console.log('ImageMagick installed successfully.');
+                }
+            });
+        } else {
+            console.log('ImageMagick/GraphicsMagick found.');
+        }
+    });
+
+    // Check for wine on Linux when building for Windows
+    if (process.platform === 'linux') {
+        exec('which wine', (error, stdout, stderr) => {
+            if (error) {
+                console.log('Wine not found. Installing wine...');
+                exec('sudo apt-get update && sudo apt-get install -y wine', (installError) => {
+                    if (installError) {
+                        console.warn('Failed to auto-install Wine. You may need to install it manually.');
+                    } else {
+                        console.log('Wine installed successfully.');
+                    }
+                });
+            } else {
+                console.log('Wine found.');
+                // Create wine64 symlink if it doesn't exist
+                exec('which wine64', (wine64Error) => {
+                    if (wine64Error) {
+                        exec('sudo ln -sf $(which wine) /usr/local/bin/wine64', (linkError) => {
+                            if (!linkError) {
+                                console.log('Created wine64 symlink.');
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+}
+
 async function handleBuild(options, ws) {
     const { url, platform, arch, appName, requestId } = options;
     const outputDir = path.join(__dirname, 'builds');
@@ -70,10 +127,26 @@ async function handleBuild(options, ws) {
 
     let extraFlags = '';
     
+    // Handle cross-platform Windows builds on Linux
+    if (platform === 'windows' && process.platform === 'linux') {
+        extraFlags += ' --no-icon --no-win32metadata';
+        console.log('Building Windows app on Linux - skipping icon conversion and win32 metadata');
+    }
+    
     // Set environment variable to use 'wine' instead of 'wine64' as a fallback when cross-compiling
     const env = { ...process.env };
     if (platform === 'windows' && process.platform !== 'win32') {
         env.CROSS_SPAWN_WINDOWS_EXE_WINE_COMMAND = 'wine';
+        env.WINE = 'wine';
+        env.WINEPREFIX = path.join(__dirname, '.wine');
+        
+        // Initialize wine prefix if it doesn't exist
+        if (!fs.existsSync(env.WINEPREFIX)) {
+            console.log('Initializing wine prefix...');
+            exec('winecfg', { env }, () => {
+                console.log('Wine prefix initialized.');
+            });
+        }
     }
 
     const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite \${extraFlags}\`;
