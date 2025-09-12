@@ -94,7 +94,7 @@ async function handleBuild(options, ws) {
         ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, zipping application...', requestId }));
         
         // Construct the expected path instead of searching for a new directory
-        const expectedDirName = \`${finalAppName}-${platform}-${arch}\`;
+        const expectedDirName = \`\${finalAppName}-\${platform}-\${arch}\`;
         const buildPath = path.join(outputDir, expectedDirName);
 
         console.log(\`Checking for build output at: \${buildPath}\`);
