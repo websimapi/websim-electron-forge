@@ -21,7 +21,7 @@ export function generateAndDownloadBridge() {
 }
 `;
 
-    const bridgeScriptContent = `
+    const indexJsContent = `
 const WebSocket = require('ws');
 const { exec } = require('child_process');
 const fs = require('fs');
@@ -46,6 +46,7 @@ wss.on('connection', ws => {
             }
         } catch (error) {
             console.error('Failed to parse message:', error);
+            ws.send(JSON.stringify({ type: 'build_error', error: 'Invalid request from client.' }));
         }
     });
 
@@ -72,17 +73,25 @@ async function handleBuild(options, ws) {
     console.log(\`Executing: \${command}\`);
     ws.send(JSON.stringify({ type: 'build_progress', message: 'Starting build process...', requestId }));
 
+    let buildPath = '';
     const buildProcess = exec(command);
 
     buildProcess.stdout.on('data', (data) => {
-        console.log(\`stdout: \${data}\`);
+        const line = data.toString();
+        console.log(\`stdout: \${line.trim()}\`);
+        // Nativefier logs "App built to <path>, ..."
+        const match = line.match(/App built to (.+?),/);
+        if (match && match[1]) {
+            buildPath = match[1].trim();
+            console.log(\`Detected build path from stdout: \${buildPath}\`);
+        }
     });
 
     buildProcess.stderr.on('data', (data) => {
-        console.error(\`stderr: \${data}\`);
+        console.error(\`stderr: \${data.toString().trim()}\`);
     });
 
-    buildProcess.on('close', (code) => {
+    buildProcess.on('close', async (code) => {
         if (code !== 0) {
             const errorMessage = \`Nativefier process exited with code \${code}\`;
             console.error(errorMessage);
@@ -92,50 +101,39 @@ async function handleBuild(options, ws) {
 
         console.log('Nativefier build completed successfully.');
         ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, zipping application...', requestId }));
-        
-        const expectedDirName = \`\${finalAppName}-\${platform}-\${arch}\`;
-        // Check for the build output in both the intended 'builds' directory and the project root
-        let buildPath = path.join(outputDir, expectedDirName);
 
-        if (!fs.existsSync(buildPath)) {
-            console.log(\`Build not found in \${buildPath}, checking project root.\`);
-            buildPath = path.join(__dirname, expectedDirName);
+        if (!buildPath || !fs.existsSync(buildPath)) {
+            const errorMessage = 'Could not determine Nativefier output directory. Please check logs.';
+            console.error(errorMessage);
+            if(buildPath) console.error(\`Detected path "\${buildPath}" does not exist.\`);
+            ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
+            return;
         }
-
-        console.log(\`Checking for build output at: \${buildPath}\`);
-
-        if (!fs.existsSync(buildPath)) {
-             const errorMessage = \`Could not find Nativefier output directory. Looked in \${path.join(outputDir, expectedDirName)} and \${path.join(__dirname, expectedDirName)}.\`;
-             console.error(errorMessage);
-             ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
-             return;
-        }
-        
-        console.log(\`Found build output at: \${buildPath}\`);
 
         const zipPath = path.join(distDir, \`\${finalAppName}.zip\`);
         console.log(\`Zipping directory: \${buildPath} to \${zipPath}\`);
-        zipDirectory(buildPath, zipPath)
-            .then(() => {
-                console.log('Zipping complete. Reading file to buffer.');
-                const zipData = fs.readFileSync(zipPath);
-                ws.send(JSON.stringify({
-                    type: 'build_complete',
-                    zipData: zipData.toString('base64'),
-                    appName: finalAppName,
-                    requestId
-                }));
-                console.log('Sent zip data to client.');
-                // Clean up
-                fs.unlinkSync(zipPath);
-                rimraf(buildPath, (err) => {
-                    if (err) console.error(\`Failed to clean up build directory \${buildPath}:\`, err);
-                });
-            })
-            .catch(err => {
-                console.error('Zipping failed:', err);
-                ws.send(JSON.stringify({ type: 'build_error', error: 'Failed to zip the application.', requestId }));
-            });
+        
+        try {
+            await zipDirectory(buildPath, zipPath);
+            console.log('Zipping complete. Reading file to buffer.');
+            const zipData = fs.readFileSync(zipPath);
+            ws.send(JSON.stringify({
+                type: 'build_complete',
+                zipData: zipData.toString('base64'),
+                appName: finalAppName,
+                requestId
+            }));
+            console.log('Sent zip data to client.');
+            
+            // Clean up
+            fs.unlinkSync(zipPath);
+            await rimraf(buildPath);
+            console.log(\`Cleaned up build directory: \${buildPath}\`);
+
+        } catch (err) {
+            console.error('Zipping or cleanup failed:', err);
+            ws.send(JSON.stringify({ type: 'build_error', error: 'Failed to zip or clean up the application.', requestId }));
+        }
     });
 }
 
@@ -156,7 +154,7 @@ function zipDirectory(source, out) {
 `;
 
     zip.file("package.json", packageJsonContent);
-    zip.file("index.js", bridgeScriptContent);
+    zip.file("index.js", indexJsContent);
     zip.folder("builds");
     zip.folder("dist");
 
