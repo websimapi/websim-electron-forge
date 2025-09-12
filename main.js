@@ -142,9 +142,19 @@ function handleProjectBuildClick(e) {
 }
 
 function handleManualBuildClick() {
-    const url = manualUrlInput.value;
+    let url = manualUrlInput.value;
     const platform = manualPlatformSelect.value;
     
+    const websimUrlRegex = /^https:\/\/websim\.com\/@([^\/]+)\/([^\/]+)\/?$/;
+    const match = url.match(websimUrlRegex);
+
+    if (match) {
+        const username = match[1];
+        const label = match[2];
+        url = `https://${label}--${username}.on.websim.com`;
+        console.log(`Converted websim URL to: ${url}`);
+    }
+
     try {
         // Validate URL
         new URL(url);
