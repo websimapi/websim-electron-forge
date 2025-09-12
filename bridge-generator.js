@@ -72,8 +72,6 @@ async function handleBuild(options, ws) {
     console.log(\`Executing: \${command}\`);
     ws.send(JSON.stringify({ type: 'build_progress', message: 'Starting build process...', requestId }));
 
-    const dirsBefore = new Set(fs.readdirSync(outputDir));
-
     const buildProcess = exec(command);
 
     buildProcess.stdout.on('data', (data) => {
@@ -94,16 +92,23 @@ async function handleBuild(options, ws) {
 
         console.log('Nativefier build completed successfully.');
         ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, zipping application...', requestId }));
+        
+        // Construct the expected path instead of searching for a new directory
+        const expectedDirName = \`${finalAppName}-${platform}-${arch}\`;
+        const buildPath = path.join(outputDir, expectedDirName);
 
-        const buildPath = findNewDirectory(outputDir, dirsBefore);
-        if (!buildPath) {
-             const errorMessage = 'Could not find Nativefier output directory.';
+        console.log(\`Checking for build output at: \${buildPath}\`);
+
+        if (!fs.existsSync(buildPath)) {
+             const errorMessage = \`Could not find Nativefier output directory at '\${buildPath}'.\`;
              console.error(errorMessage);
              ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
              return;
         }
+        
+        console.log(\`Found build output at: \${buildPath}\`);
 
-        const zipPath = path.join(distDir, \`\${finalAppName}.zip\`);
+        const zipPath = path.join(distDir, \`${finalAppName}.zip\`);
         console.log(\`Zipping directory: \${buildPath} to \${zipPath}\`);
         zipDirectory(buildPath, zipPath)
             .then(() => {
@@ -127,23 +132,6 @@ async function handleBuild(options, ws) {
                 ws.send(JSON.stringify({ type: 'build_error', error: 'Failed to zip the application.', requestId }));
             });
     });
-}
-
-function findNewDirectory(baseDir, dirsBefore) {
-    try {
-        const dirsAfter = fs.readdirSync(baseDir);
-        const newDirs = dirsAfter.filter(d => !dirsBefore.has(d));
-        if (newDirs.length > 0) {
-            // Assume the first new directory is the one we want.
-            const buildDir = newDirs[0];
-            console.log(\`Found new directory: \${buildDir}\`);
-            return path.join(baseDir, buildDir);
-        }
-    } catch (e) {
-        console.error('Error finding new directory:', e);
-        return null;
-    }
-    return null;
 }
 
 function zipDirectory(source, out) {
