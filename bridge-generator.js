@@ -13,10 +13,10 @@ export function generateAndDownloadBridge() {
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "archiver": "^6.0.1",
-    "nativefier": "^51.0.0",
-    "ws": "^8.14.2",
-    "rimraf": "^5.0.5"
+    "archiver": "^7.0.1",
+    "nativefier": "^52.1.1",
+    "ws": "^8.17.0",
+    "rimraf": "^5.0.7"
   }
 }
 `;
@@ -81,6 +81,16 @@ async function handleBuild(options, ws) {
     const env = { ...process.env };
     if (platform === 'windows' && process.platform !== 'win32') {
         env.CROSS_SPAWN_WINDOWS_EXE_WINE_COMMAND = 'wine';
+    }
+
+    // When building for windows on a non-windows platform (like Linux), we may face issues with Wine.
+    // Nativefier uses rcedit, which requires Wine to modify the electron executable.
+    if (platform === 'windows' && process.platform !== 'win32') {
+        // First, tell electron-packager's dependency to use 'wine' instead of 'wine64'
+        env.CROSS_SPAWN_WINDOWS_EXE_WINE_COMMAND = 'wine';
+        
+        // This flag helps avoid some known cross-compilation issues.
+        extraFlags = '--disable-old-build-workaround-for-windows';
     }
 
     const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite \${extraFlags}\`;
