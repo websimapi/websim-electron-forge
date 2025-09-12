@@ -21,7 +21,7 @@ export function generateAndDownloadBridge() {
 }
 `;
 
-    const indexJsContent = `
+    const bridgeScriptContent = `
 const WebSocket = require('ws');
 const { exec } = require('child_process');
 const fs = require('fs');
@@ -108,7 +108,7 @@ async function handleBuild(options, ws) {
         
         console.log(\`Found build output at: \${buildPath}\`);
 
-        const zipPath = path.join(distDir, \`${finalAppName}.zip\`);
+        const zipPath = path.join(distDir, \`\${finalAppName}.zip\`);
         console.log(\`Zipping directory: \${buildPath} to \${zipPath}\`);
         zipDirectory(buildPath, zipPath)
             .then(() => {
@@ -151,7 +151,7 @@ function zipDirectory(source, out) {
 `;
 
     zip.file("package.json", packageJsonContent);
-    zip.file("index.js", indexJsContent);
+    zip.file("index.js", bridgeScriptContent);
     zip.folder("builds");
     zip.folder("dist");
 
