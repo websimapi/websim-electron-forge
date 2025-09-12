@@ -67,11 +67,12 @@ async function handleBuild(options, ws) {
     const sanitizedAppName = (appName || 'MyApp').replace(/[^a-zA-Z0-9.-]/g, '');
     const finalAppName = sanitizedAppName || 'MyApp';
 
-
     const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite\`;
 
     console.log(\`Executing: \${command}\`);
     ws.send(JSON.stringify({ type: 'build_progress', message: 'Starting build process...', requestId }));
+
+    const dirsBefore = new Set(fs.readdirSync(outputDir));
 
     const buildProcess = exec(command);
 
@@ -94,7 +95,7 @@ async function handleBuild(options, ws) {
         console.log('Nativefier build completed successfully.');
         ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, zipping application...', requestId }));
 
-        const buildPath = findBuildDirectory(outputDir, finalAppName, platform, arch);
+        const buildPath = findNewDirectory(outputDir, dirsBefore);
         if (!buildPath) {
              const errorMessage = 'Could not find Nativefier output directory.';
              console.error(errorMessage);
@@ -117,7 +118,9 @@ async function handleBuild(options, ws) {
                 console.log('Sent zip data to client.');
                 // Clean up
                 fs.unlinkSync(zipPath);
-                rimraf.sync(buildPath);
+                rimraf(buildPath, (err) => {
+                    if (err) console.error(\`Failed to clean up build directory \${buildPath}:\`, err);
+                });
             })
             .catch(err => {
                 console.error('Zipping failed:', err);
@@ -126,20 +129,22 @@ async function handleBuild(options, ws) {
     });
 }
 
-function findBuildDirectory(baseDir, appName, platform, arch) {
-    // Nativefier creates directories like 'AppName-platform-arch'
-    const expectedDirName = \`\${appName}-\${platform}-\${arch}\`;
-    const fullPath = path.join(baseDir, expectedDirName);
-    if(fs.existsSync(fullPath)) {
-        return fullPath;
+function findNewDirectory(baseDir, dirsBefore) {
+    try {
+        const dirsAfter = fs.readdirSync(baseDir);
+        const newDirs = dirsAfter.filter(d => !dirsBefore.has(d));
+        if (newDirs.length > 0) {
+            // Assume the first new directory is the one we want.
+            const buildDir = newDirs[0];
+            console.log(\`Found new directory: \${buildDir}\`);
+            return path.join(baseDir, buildDir);
+        }
+    } catch (e) {
+        console.error('Error finding new directory:', e);
+        return null;
     }
-    console.warn(\`Could not find expected directory: \${fullPath}. Searching for alternatives...\`);
-    // Fallback search
-    const files = fs.readdirSync(baseDir);
-    const potentialDir = files.find(file => file.toLowerCase().startsWith(appName.toLowerCase()) && file.includes(platform) && file.includes(arch));
-    return potentialDir ? path.join(baseDir, potentialDir) : null;
+    return null;
 }
-
 
 function zipDirectory(source, out) {
     const archive = archiver('zip', { zlib: { level: 9 } });
