@@ -68,7 +68,10 @@ async function handleBuild(options, ws) {
     const sanitizedAppName = (appName || 'MyApp').replace(/[^a-zA-Z0-9.-]/g, '');
     const finalAppName = sanitizedAppName || 'MyApp';
 
-    const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite\`;
+    // Add --no-win32metadata flag for Windows builds on non-windows platforms to avoid wine dependency for rcedit.
+    const extraFlags = (platform === 'windows' && process.platform !== 'win32') ? '--no-win32metadata' : '';
+
+    const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite \${extraFlags}\`;
 
     console.log(\`Executing: \${command}\`);
     ws.send(JSON.stringify({ type: 'build_progress', message: 'Starting build process...', requestId }));
