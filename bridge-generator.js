@@ -70,6 +70,12 @@ async function handleBuild(options, ws) {
 
     // Add --no-win32metadata flag for Windows builds on non-windows platforms to avoid wine dependency for rcedit.
     const extraFlags = (platform === 'windows' && process.platform !== 'win32') ? '--no-win32metadata' : '';
+    
+    // Set environment variable to use 'wine' instead of 'wine64'
+    const env = { ...process.env };
+    if (platform === 'windows' && process.platform !== 'win32') {
+        env.CROSS_SPAWN_WINDOWS_EXE_WINE_COMMAND = 'wine';
+    }
 
     const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite \${extraFlags}\`;
 
@@ -77,7 +83,7 @@ async function handleBuild(options, ws) {
     ws.send(JSON.stringify({ type: 'build_progress', message: 'Starting build process...', requestId }));
 
     let buildPath = '';
-    const buildProcess = exec(command);
+    const buildProcess = exec(command, { env });
 
     buildProcess.stdout.on('data', (data) => {
         const line = data.toString();
