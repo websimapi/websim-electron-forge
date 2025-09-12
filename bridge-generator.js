@@ -68,10 +68,16 @@ async function handleBuild(options, ws) {
     const sanitizedAppName = (appName || 'MyApp').replace(/[^a-zA-Z0-9.-]/g, '');
     const finalAppName = sanitizedAppName || 'MyApp';
 
-    // Add --no-win32metadata flag for Windows builds on non-windows platforms to avoid wine dependency for rcedit.
-    const extraFlags = (platform === 'windows' && process.platform !== 'win32') ? '--no-win32metadata' : '';
+    // When building for windows on a non-windows platform, rcedit is used which requires wine.
+    // To avoid issues with wine (e.g., wine vs wine64), we can try to prevent rcedit from being called.
+    // This is done by disabling win32 metadata and also preventing icon conversion.
+    // Setting an invalid icon path makes nativefier fail the icon step and skip using rcedit.
+    let extraFlags = '';
+    if (platform === 'windows' && process.platform !== 'win32') {
+        extraFlags = '--no-win32metadata --icon /tmp/non-existent-icon.ico';
+    }
     
-    // Set environment variable to use 'wine' instead of 'wine64'
+    // Set environment variable to use 'wine' instead of 'wine64' as a fallback
     const env = { ...process.env };
     if (platform === 'windows' && process.platform !== 'win32') {
         env.CROSS_SPAWN_WINDOWS_EXE_WINE_COMMAND = 'wine';
