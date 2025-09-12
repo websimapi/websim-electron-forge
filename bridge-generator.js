@@ -27,7 +27,7 @@ const { exec } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
-const rimraf = require('rimraf');
+const { rimraf } = require('rimraf');
 
 const PORT = 3001;
 const wss = new WebSocket.Server({ port: PORT });
