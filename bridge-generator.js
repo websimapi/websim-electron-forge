@@ -15,7 +15,8 @@ export function generateAndDownloadBridge() {
   "dependencies": {
     "archiver": "^6.0.1",
     "nativefier": "^51.0.0",
-    "ws": "^8.14.2"
+    "ws": "^8.14.2",
+    "rimraf": "^5.0.5"
   }
 }
 `;
@@ -26,6 +27,7 @@ const { exec } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
+const rimraf = require('rimraf');
 
 const PORT = 3001;
 const wss = new WebSocket.Server({ port: PORT });
@@ -55,27 +57,44 @@ wss.on('connection', ws => {
 async function handleBuild(options, ws) {
     const { url, platform, arch, appName, requestId } = options;
     const outputDir = path.join(__dirname, 'builds');
-    if (!fs.existsSync(outputDir)) {
-        fs.mkdirSync(outputDir);
-    }
-    const sanitizedAppName = appName || 'MyApp';
+    const distDir = path.join(__dirname, 'dist');
+    
+    // Ensure directories exist
+    if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
+    if (!fs.existsSync(distDir)) fs.mkdirSync(distDir, { recursive: true });
 
-    const command = \`npx nativefier "\${url}" --name "\${sanitizedAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite\`;
+    // Sanitize appName and provide a default if it's empty
+    const sanitizedAppName = (appName || 'MyApp').replace(/[^a-zA-Z0-9.-]/g, '');
+    const finalAppName = sanitizedAppName || 'MyApp';
+
+
+    const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite\`;
 
     console.log(\`Executing: \${command}\`);
+    ws.send(JSON.stringify({ type: 'build_progress', message: 'Starting build process...', requestId }));
 
-    exec(command, (error, stdout, stderr) => {
-        if (error) {
-            console.error(\`Nativefier error: \${error.message}\`);
-            ws.send(JSON.stringify({ type: 'build_error', error: error.message, requestId }));
+    const buildProcess = exec(command);
+
+    buildProcess.stdout.on('data', (data) => {
+        console.log(\`stdout: \${data}\`);
+    });
+
+    buildProcess.stderr.on('data', (data) => {
+        console.error(\`stderr: \${data}\`);
+    });
+
+    buildProcess.on('close', (code) => {
+        if (code !== 0) {
+            const errorMessage = \`Nativefier process exited with code \${code}\`;
+            console.error(errorMessage);
+            ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
             return;
         }
-        if (stderr) {
-            console.warn(\`Nativefier stderr: \${stderr}\`);
-        }
-        console.log(\`Nativefier stdout: \${stdout}\`);
 
-        const buildPath = findBuildDirectory(outputDir, sanitizedAppName, platform, arch);
+        console.log('Nativefier build completed successfully.');
+        ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, zipping application...', requestId }));
+
+        const buildPath = findBuildDirectory(outputDir, finalAppName, platform, arch);
         if (!buildPath) {
              const errorMessage = 'Could not find Nativefier output directory.';
              console.error(errorMessage);
@@ -83,22 +102,22 @@ async function handleBuild(options, ws) {
              return;
         }
 
-        console.log(\`Zipping directory: \${buildPath}\`);
-        zipDirectory(buildPath, \`\${sanitizedAppName}.zip\`)
-            .then(zipPath => {
+        const zipPath = path.join(distDir, \`\${finalAppName}.zip\`);
+        console.log(\`Zipping directory: \${buildPath} to \${zipPath}\`);
+        zipDirectory(buildPath, zipPath)
+            .then(() => {
                 console.log('Zipping complete. Reading file to buffer.');
                 const zipData = fs.readFileSync(zipPath);
                 ws.send(JSON.stringify({
                     type: 'build_complete',
                     zipData: zipData.toString('base64'),
-                    appName: sanitizedAppName,
+                    appName: finalAppName,
                     requestId
                 }));
                 console.log('Sent zip data to client.');
                 // Clean up
                 fs.unlinkSync(zipPath);
-                fs.rmdirSync(buildPath, { recursive: true, force: true });
-
+                rimraf.sync(buildPath);
             })
             .catch(err => {
                 console.error('Zipping failed:', err);
@@ -117,7 +136,7 @@ function findBuildDirectory(baseDir, appName, platform, arch) {
     console.warn(\`Could not find expected directory: \${fullPath}. Searching for alternatives...\`);
     // Fallback search
     const files = fs.readdirSync(baseDir);
-    const potentialDir = files.find(file => file.startsWith(appName) && file.includes(platform) && file.includes(arch));
+    const potentialDir = files.find(file => file.toLowerCase().startsWith(appName.toLowerCase()) && file.includes(platform) && file.includes(arch));
     return potentialDir ? path.join(baseDir, potentialDir) : null;
 }
 
@@ -140,6 +159,8 @@ function zipDirectory(source, out) {
 
     zip.file("package.json", packageJsonContent);
     zip.file("index.js", indexJsContent);
+    zip.folder("builds");
+    zip.folder("dist");
 
     zip.generateAsync({ type: "blob" })
         .then(function(content) {
@@ -151,4 +172,3 @@ function zipDirectory(source, out) {
             document.body.removeChild(link);
         });
 }
-

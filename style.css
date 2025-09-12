@@ -126,6 +126,15 @@ header p {
     margin: 0;
 }
 
+.no-projects-message {
+    text-align: center;
+    color: var(--light-text-color);
+    padding: 2rem;
+    background: var(--card-background);
+    border: 1px dashed var(--border-color);
+    border-radius: 8px;
+}
+
 .project-actions {
     display: flex;
     gap: 1rem;
@@ -231,3 +240,21 @@ button:disabled {
     text-align: center;
 }
 
+#manual-build-panel {
+    margin-top: 2rem;
+}
+
+#manual-build-panel h2 {
+    text-align: center;
+    margin-bottom: 1.5rem;
+}
+
+#manual-url {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    font-size: 1rem;
+    margin-bottom: 1rem;
+    box-sizing: border-box;
+}

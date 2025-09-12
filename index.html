@@ -43,6 +43,22 @@
                 <div id="error" class="hidden"></div>
             </div>
 
+            <div id="manual-build-panel">
+                <h2>Build from URL</h2>
+                <div class="project-card">
+                    <p>Alternatively, enter a URL to build manually.</p>
+                    <input type="url" id="manual-url" placeholder="https://example.com">
+                    <div class="project-actions">
+                         <select id="manual-platform">
+                            <option value="windows">Windows (x64)</option>
+                            <option value="mac">macOS (x64)</option>
+                            <option value="linux">Linux (x64)</option>
+                        </select>
+                        <button id="manual-build-btn">Build App</button>
+                    </div>
+                </div>
+            </div>
+
             <div id="status-panel" class="hidden">
                 <h3>Build Status</h3>
                 <p id="status-message"></p>
@@ -68,4 +84,3 @@
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
-

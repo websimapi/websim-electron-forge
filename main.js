@@ -15,6 +15,10 @@ const progressBar = document.getElementById('progress-bar');
 const downloadLinkContainer = document.getElementById('download-link-container');
 const downloadLink = document.getElementById('download-link');
 
+const manualUrlInput = document.getElementById('manual-url');
+const manualPlatformSelect = document.getElementById('manual-platform');
+const manualBuildBtn = document.getElementById('manual-build-btn');
+
 let creator = null;
 let currentUser = null;
 let isCreator = false;
@@ -68,7 +72,8 @@ async function fetchProjects(username) {
         const projects = body.sites.data;
 
         if (projects.length === 0) {
-            showError("This creator hasn't published any projects yet.");
+            // Don't show an error, just means user can build from URL
+            projectListEl.innerHTML = `<p class="no-projects-message">This creator hasn't published any projects yet. You can build an app from a URL below.</p>`;
             return;
         }
         renderProjects(projects);
@@ -99,7 +104,29 @@ function renderProjects(projects) {
     });
 }
 
-function handleBuildClick(e) {
+function startBuild(url, platform, appName) {
+    if (!url) {
+        alert("Please provide a valid URL.");
+        return;
+    }
+
+    const arch = 'x64';
+    const requestId = `${room.clientId}-${Date.now()}`;
+    const finalAppName = appName || new URL(url).hostname;
+
+    disableAllBuildButtons(true);
+    statusPanel.classList.remove('hidden');
+    progressBar.style.backgroundColor = 'var(--primary-color)';
+    updateStatus('Requesting build from creator...', 10);
+    downloadLinkContainer.classList.add('hidden');
+
+    room.send({
+        type: 'build_request',
+        payload: { url, platform, arch, appName: finalAppName, requestId, fromClientId: room.clientId }
+    });
+}
+
+function handleProjectBuildClick(e) {
     if (e.target.tagName !== 'BUTTON' || !e.target.dataset.projectId) return;
 
     const button = e.target;
@@ -107,25 +134,30 @@ function handleBuildClick(e) {
     const projectName = button.dataset.projectName;
     const projectTitle = button.dataset.projectTitle;
     const platform = document.getElementById(`platform-${projectId}`).value;
-    const arch = 'x64';
-
+    
     const url = `https://${projectName}--${creator.username}.on.websim.com`;
-    const appName = projectTitle.replace(/[^a-zA-Z0-9]/g, '');
-    const requestId = `${room.clientId}-${Date.now()}`;
+    const appName = projectTitle.replace(/[^a-zA-Z0-9.-]/g, '');
 
-    disableAllBuildButtons(true);
-    statusPanel.classList.remove('hidden');
-    updateStatus('Requesting build from creator...', 10);
-    downloadLinkContainer.classList.add('hidden');
+    startBuild(url, platform, appName);
+}
 
-    room.send({
-        type: 'build_request',
-        payload: { url, platform, arch, appName, requestId, fromClientId: room.clientId }
-    });
+function handleManualBuildClick() {
+    const url = manualUrlInput.value;
+    const platform = manualPlatformSelect.value;
+    
+    try {
+        // Validate URL
+        new URL(url);
+    } catch (_) {
+        alert("Please enter a valid URL (e.g., https://example.com)");
+        return;
+    }
+
+    startBuild(url, platform, null); // Pass null for appName, bridge will use hostname
 }
 
 function disableAllBuildButtons(disabled) {
-    document.querySelectorAll('.project-actions button').forEach(btn => {
+    document.querySelectorAll('.project-actions button, #manual-build-btn').forEach(btn => {
         btn.disabled = disabled;
     });
 }
@@ -134,7 +166,6 @@ function updateStatus(message, progress) {
     statusMessage.textContent = message;
     progressBar.style.width = `${progress}%`;
 }
-
 
 function setupCreatorView() {
     creatorPanel.classList.remove('hidden');
@@ -171,13 +202,15 @@ function connectToBridge() {
             handleFileUpload(file, requestId);
         } else if (data.type === 'build_error') {
             console.error('Build failed:', data.error);
-            const { fromClientId } = activeBuilds[data.requestId];
-            room.send({
-                type: 'build_failed',
-                targetClientId: fromClientId,
-                payload: { error: data.error }
-            });
-            delete activeBuilds[data.requestId];
+            const build = activeBuilds[data.requestId];
+            if (build) {
+                room.send({
+                    type: 'build_failed',
+                    targetClientId: build.fromClientId,
+                    payload: { error: data.error }
+                });
+                delete activeBuilds[data.requestId];
+            }
         }
     };
 
@@ -197,27 +230,32 @@ function connectToBridge() {
 async function handleFileUpload(file, requestId) {
     try {
         const url = await window.websim.upload(file);
-        const { fromClientId } = activeBuilds[requestId];
-        room.send({
-            type: 'build_complete',
-            targetClientId: fromClientId,
-            payload: { url }
-        });
+        const build = activeBuilds[requestId];
+        if (build) {
+            room.send({
+                type: 'build_complete',
+                targetClientId: build.fromClientId,
+                payload: { url }
+            });
+        }
     } catch (error) {
         console.error('Error uploading file:', error);
-        const { fromClientId } = activeBuilds[requestId];
-        room.send({
-            type: 'build_failed',
-            targetClientId: fromClientId,
-            payload: { error: 'Failed to upload the generated file.' }
-        });
+        const build = activeBuilds[requestId];
+        if (build) {
+            room.send({
+                type: 'build_failed',
+                targetClientId: build.fromClientId,
+                payload: { error: 'Failed to upload the generated file.' }
+            });
+        }
     } finally {
         delete activeBuilds[requestId];
     }
 }
 
 function setupEventListeners() {
-    projectListEl.addEventListener('click', handleBuildClick);
+    projectListEl.addEventListener('click', handleProjectBuildClick);
+    manualBuildBtn.addEventListener('click', handleManualBuildClick);
 
     room.onmessage = (event) => {
         const { type, payload, targetClientId } = event.data;
@@ -259,4 +297,3 @@ function setupEventListeners() {
 }
 
 main();
-
