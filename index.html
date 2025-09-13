@@ -15,6 +15,12 @@
             <p>Select one of the projects below to build a native desktop application.</p>
         </header>
 
+        <div id="bridge-status-display" class="hidden">
+            <span>Creator Bridge:</span>
+            <span id="bridge-status-indicator" class="disconnected"></span>
+            <span id="bridge-status-text">Disconnected</span>
+        </div>
+
         <main>
             <div id="creator-panel" class="hidden">
                 <h2>Creator Bridge</h2>
@@ -28,11 +34,6 @@
                         <li>Run <code>npm start</code> to start the bridge.</li>
                     </ol>
                     <button id="download-bridge-btn">Download Bridge Server (.zip)</button>
-                    <div id="bridge-status">
-                        <span>Bridge Status:</span>
-                        <span id="bridge-status-indicator" class="disconnected"></span>
-                        <span id="bridge-status-text">Disconnected</span>
-                    </div>
                 </div>
             </div>
 

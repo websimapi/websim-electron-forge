@@ -4,6 +4,7 @@ const room = new WebsimSocket();
 
 const creatorPanel = document.getElementById('creator-panel');
 const downloadBridgeBtn = document.getElementById('download-bridge-btn');
+const bridgeStatusDisplay = document.getElementById('bridge-status-display');
 const bridgeStatusIndicator = document.getElementById('bridge-status-indicator');
 const bridgeStatusText = document.getElementById('bridge-status-text');
 const statusPanel = document.getElementById('status-panel');
@@ -24,9 +25,30 @@ let activeBuilds = {}; // Key: requestId, Value: { fromClientId }
 let rebootTimer = null;
 let warningTimer = null;
 
+function updateBridgeStatusUI(status) {
+    if (status === 'connected') {
+        bridgeStatusIndicator.className = 'connected';
+        bridgeStatusText.textContent = 'Online';
+        disableAllBuildButtons(false);
+    } else { // 'disconnected' or other states
+        bridgeStatusIndicator.className = 'disconnected';
+        bridgeStatusText.textContent = 'Offline';
+        disableAllBuildButtons(true);
+    }
+}
+
+function handleRoomStateChange(currentRoomState) {
+    if (currentRoomState && currentRoomState.bridge) {
+        bridgeStatusDisplay.classList.remove('hidden');
+        updateBridgeStatusUI(currentRoomState.bridge.status);
+    }
+}
+
 async function main() {
     try {
         await room.initialize();
+        
+        room.subscribeRoomState(handleRoomStateChange);
         
         [creator, currentUser] = await Promise.all([
             window.websim.getCreator(),
@@ -40,6 +62,15 @@ async function main() {
         }
         
         setupEventListeners();
+
+        // Initial check for non-creators
+        if (!isCreator && room.roomState && room.roomState.bridge) {
+            bridgeStatusDisplay.classList.remove('hidden');
+            updateBridgeStatusUI(room.roomState.bridge.status);
+        } else if (!isCreator) {
+            // Hide build button if bridge state isn't known yet
+            disableAllBuildButtons(true);
+        }
 
     } catch (err) {
         console.error("Failed to initialize the application.", err);
@@ -119,8 +150,7 @@ function connectToBridge() {
 
     bridgeSocket.onopen = () => {
         console.log('Connected to local bridge.');
-        bridgeStatusIndicator.className = 'connected';
-        bridgeStatusText.textContent = 'Connected';
+        room.updateRoomState({ bridge: { status: 'connected' } });
     };
 
     bridgeSocket.onmessage = (event) => {
@@ -153,8 +183,7 @@ function connectToBridge() {
 
     bridgeSocket.onclose = () => {
         console.log('Disconnected from local bridge. Retrying in 5s...');
-        bridgeStatusIndicator.className = 'disconnected';
-        bridgeStatusText.textContent = 'Disconnected';
+        room.updateRoomState({ bridge: { status: 'disconnected' } });
         setTimeout(connectToBridge, 5000);
     };
 

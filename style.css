@@ -98,6 +98,35 @@ header p {
     background-color: var(--success-color);
 }
 
+#bridge-status-display {
+    max-width: 800px;
+    margin: 0 auto 2rem auto;
+    background: var(--card-background);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 1rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 500;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+}
+
+#bridge-status-display #bridge-status-indicator {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin: 0 8px;
+    transition: background-color 0.3s;
+}
+
+#bridge-status-display #bridge-status-indicator.disconnected {
+    background-color: var(--error-color);
+}
+
+#bridge-status-display #bridge-status-indicator.connected {
+    background-color: var(--success-color);
+}
 
 /* Project List - Styles for components that are also used in manual build panel */
 #project-list {
