@@ -21,6 +21,8 @@ let currentUser = null;
 let isCreator = false;
 let bridgeSocket = null;
 let activeBuilds = {}; // Key: requestId, Value: { fromClientId }
+let rebootTimer = null;
+let warningTimer = null;
 
 async function main() {
     try {
@@ -34,6 +36,7 @@ async function main() {
         if (creator && currentUser && creator.id === currentUser.id) {
             isCreator = true;
             setupCreatorView();
+            startRebootTimer(); // Start the auto-reboot system for creators
         }
         
         setupEventListeners();
@@ -187,6 +190,69 @@ async function handleFileUpload(file, requestId) {
     }
 }
 
+function startRebootTimer() {
+    if (!isCreator) return;
+    
+    // Clear any existing timers
+    if (rebootTimer) clearTimeout(rebootTimer);
+    if (warningTimer) clearTimeout(warningTimer);
+    
+    // Set warning timer for 29 minutes (1 minute before reboot)
+    warningTimer = setTimeout(() => {
+        // Send warning to all users
+        room.send({
+            type: 'reboot_warning',
+            payload: { 
+                message: 'System will restart in 1 minute to maintain connection stability. Please save any work.',
+                timeRemaining: 60
+            }
+        });
+        
+        // Show local warning for creator
+        showRebootWarning(60);
+    }, 29 * 60 * 1000); // 29 minutes
+    
+    // Set reboot timer for 30 minutes
+    rebootTimer = setTimeout(() => {
+        console.log('Auto-rebooting to refresh realtime connection...');
+        window.location.reload();
+    }, 30 * 60 * 1000); // 30 minutes
+}
+
+function showRebootWarning(seconds) {
+    // Create or update warning banner
+    let warningBanner = document.getElementById('reboot-warning');
+    if (!warningBanner) {
+        warningBanner = document.createElement('div');
+        warningBanner.id = 'reboot-warning';
+        warningBanner.style.cssText = `
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: #ff6b35;
+            color: white;
+            padding: 1rem;
+            text-align: center;
+            font-weight: 500;
+            z-index: 1000;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        `;
+        document.body.appendChild(warningBanner);
+        document.body.style.paddingTop = '60px'; // Adjust body padding
+    }
+    
+    const updateWarning = (timeLeft) => {
+        warningBanner.textContent = `System will restart in ${timeLeft} seconds to maintain connection stability. Please save any work.`;
+        
+        if (timeLeft > 0) {
+            setTimeout(() => updateWarning(timeLeft - 1), 1000);
+        }
+    };
+    
+    updateWarning(seconds);
+}
+
 function setupEventListeners() {
     manualBuildBtn.addEventListener('click', handleManualBuildClick);
 
@@ -207,6 +273,11 @@ function setupEventListeners() {
                     payload: { error: 'Creator is not ready to build. The bridge is disconnected.' }
                 });
             }
+        }
+
+        // Handle reboot warning for all users
+        if (type === 'reboot_warning') {
+            showRebootWarning(payload.timeRemaining);
         }
 
         // Handle user-side events (targeted messages)
