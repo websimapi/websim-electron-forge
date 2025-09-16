@@ -156,7 +156,7 @@ function connectToBridge() {
     bridgeSocket.onmessage = (event) => {
         const data = JSON.parse(event.data);
         if (data.type === 'build_complete') {
-            const { requestId, zipData } = data;
+            const { requestId, zipData, appName } = data;
             const byteCharacters = atob(zipData);
             const byteNumbers = new Array(byteCharacters.length);
             for (let i = 0; i < byteCharacters.length; i++) {
@@ -164,9 +164,9 @@ function connectToBridge() {
             }
             const byteArray = new Uint8Array(byteNumbers);
             const blob = new Blob([byteArray], { type: 'application/zip' });
-            const file = new File([blob], `${data.appName}.zip`, { type: 'application/zip' });
+            const file = new File([blob], `${appName}.zip`, { type: 'application/zip' });
 
-            handleFileUpload(file, requestId);
+            uploadAndNotify(file, requestId);
         } else if (data.type === 'build_error') {
             console.error('Build failed:', data.error);
             const build = activeBuilds[data.requestId];
@@ -193,7 +193,7 @@ function connectToBridge() {
     };
 }
 
-async function handleFileUpload(file, requestId) {
+async function uploadAndNotify(file, requestId) {
     try {
         const url = await window.websim.upload(file);
         const build = activeBuilds[requestId];

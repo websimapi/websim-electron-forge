@@ -113,7 +113,30 @@ function checkDependencies() {
     }
 }
 
-async function handleBuild(options, ws) {
+// Helper: wacht X ms
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Helper: cleanup oude zip-bestanden
+function cleanupOldZips(distDir, maxAgeMs = 15 * 60 * 1000) {
+    fs.readdir(distDir, (err, files) => {
+        if (err) return;
+        const now = Date.now();
+        files.forEach(file => {
+            if (file.endsWith('.zip')) {
+                const filePath = path.join(distDir, file);
+                fs.stat(filePath, (err, stats) => {
+                    if (!err && now - stats.mtimeMs > maxAgeMs) {
+                        fs.unlink(filePath, () => {});
+                    }
+                });
+            }
+        });
+    });
+}
+
+async function handleBuild(options, ws, attempt = 1) {
     const { url, platform, arch, appName, requestId } = options;
     const outputDir = path.join(__dirname, 'builds');
     const distDir = path.join(__dirname, 'dist');
@@ -152,8 +175,8 @@ async function handleBuild(options, ws) {
 
     const command = \`npx nativefier "\${url}" --name "\${finalAppName}" --platform "\${platform}" --arch "\${arch}" --out "\${outputDir}" --overwrite \${extraFlags}\`;
 
-    console.log(\`Executing: \${command}\`);
-    ws.send(JSON.stringify({ type: 'build_progress', message: 'Starting build process...', requestId }));
+    console.log(\`[Attempt \${attempt}] Executing: \${command}\`);
+    ws.send(JSON.stringify({ type: 'build_progress', message: \`[Poging \${attempt}] Build gestart...\`, requestId }));
 
     let buildPath = '';
     const buildProcess = exec(command, { env });
@@ -175,24 +198,30 @@ async function handleBuild(options, ws) {
 
     buildProcess.on('close', async (code) => {
         if (code !== 0) {
-            const errorMessage = \`Nativefier process exited with code \${code}\`;
+            const errorMessage = \`Nativefier process exited with code \${code} (poging \${attempt})\`;
             console.error(errorMessage);
-            ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
-            return;
+            if (attempt < 3) {
+                ws.send(JSON.stringify({ type: 'build_progress', message: \`Build gefaald, probeer opnieuw (\${attempt+1}/3)...\`, requestId }));
+                await sleep(2000);
+                return handleBuild(options, ws, attempt + 1);
+            } else {
+                ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
+                return;
+            }
         }
 
         console.log('Nativefier build completed successfully.');
-        ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, zipping application...', requestId }));
+        ws.send(JSON.stringify({ type: 'build_progress', message: 'Build compleet, app wordt gezipt...', requestId }));
 
         if (!buildPath || !fs.existsSync(buildPath)) {
-            const errorMessage = 'Could not determine Nativefier output directory. Please check logs.';
+            const errorMessage = 'Kon Nativefier output directory niet vinden. Zie logs.';
             console.error(errorMessage);
-            if(buildPath) console.error(\`Detected path "\${buildPath}" does not exist.\`);
+            if(buildPath) console.error(\`Gedetecteerd pad "\${buildPath}" bestaat niet.\`);
             ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
             return;
         }
 
-        const zipPath = path.join(distDir, \`\${finalAppName}.zip\`);
+        const zipPath = path.join(distDir, \`\${finalAppName}_\${Date.now()}.zip\`);
         console.log(\`Zipping directory: \${buildPath} to \${zipPath}\`);
         
         try {
@@ -203,18 +232,28 @@ async function handleBuild(options, ws) {
                 type: 'build_complete',
                 zipData: zipData.toString('base64'),
                 appName: finalAppName,
-                requestId
+                requestId,
+                tempZipPath: zipPath
             }));
             console.log('Sent zip data to client.');
             
-            // Clean up
-            fs.unlinkSync(zipPath);
+            // Clean up build dir direct, zip na 10 min
             await rimraf(buildPath);
             console.log(\`Cleaned up build directory: \${buildPath}\`);
 
+            // Schedule zip cleanup
+            setTimeout(() => {
+                fs.unlink(zipPath, () => {
+                    console.log(\`Temp zip verwijderd: \${zipPath}\`);
+                });
+            }, 10 * 60 * 1000); // 10 minuten
+
+            // Ook oude zips opruimen
+            cleanupOldZips(distDir);
+
         } catch (err) {
             console.error('Zipping or cleanup failed:', err);
-            ws.send(JSON.stringify({ type: 'build_error', error: 'Failed to zip or clean up the application.', requestId }));
+            ws.send(JSON.stringify({ type: 'build_error', error: 'Zipping of opruimen mislukt.', requestId }));
         }
     });
 }
