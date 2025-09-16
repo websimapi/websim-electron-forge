@@ -8,7 +8,8 @@ export function generateAndDownloadBridge() {
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "echo \\"Error: no test specified\\" && exit 1"
+    "test": "echo \\"Error: no test specified\\" && exit 1",
+    "postinstall": "npm audit fix --force || echo 'Failed to apply all security fixes, but continuing...'"
   },
   "author": "",
   "license": "ISC",
