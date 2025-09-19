@@ -3,7 +3,7 @@ export function generateAndDownloadBridge() {
 
     const packageJsonContent = `{
   "name": "websim-nativefier-bridge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A local server to build native apps from websim projects.",
   "main": "index.js",
   "scripts": {
@@ -31,6 +31,7 @@ const { exec } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { rimraf } = require('rimraf');
+const archiver = require('archiver');
 
 const PORT = 3001;
 const wss = new WebSocket.Server({ port: PORT });
@@ -136,6 +137,21 @@ function cleanupOldFiles(distDir, maxAgeMs = 15 * 60 * 1000) {
     });
 }
 
+function zipDirectory(source, out) {
+    const archive = archiver('zip', { zlib: { level: 9 } });
+    const stream = fs.createWriteStream(out);
+
+    return new Promise((resolve, reject) => {
+        archive
+            .directory(source, false)
+            .on('error', err => reject(err))
+            .pipe(stream);
+
+        stream.on('close', () => resolve(out));
+        archive.finalize();
+    });
+}
+
 async function handleBuild(options, ws, attempt = 1) {
     const { url, platform, arch, appName, requestId } = options;
     const outputDir = path.join(__dirname, 'builds');
@@ -211,7 +227,7 @@ async function handleBuild(options, ws, attempt = 1) {
         }
 
         console.log('Nativefier build completed successfully.');
-        ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, locating executable...', requestId }));
+        ws.send(JSON.stringify({ type: 'build_progress', message: 'Build complete, zipping application...', requestId }));
 
         if (!buildPath || !fs.existsSync(buildPath)) {
             const errorMessage = 'Could not find Nativefier output directory. See logs.';
@@ -221,66 +237,41 @@ async function handleBuild(options, ws, attempt = 1) {
             return;
         }
 
-        // For now, this only handles .exe for windows. Other platforms might need zipping.
-        if (platform !== 'windows') {
-            const errorMessage = 'Only Windows builds are supported for direct download at the moment.';
-            console.error(errorMessage);
-            ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
-            await rimraf(buildPath);
-            return;
-        }
+        const zipName = \`\${finalAppName}_\${platform}_\${Date.now()}.zip\`;
+        const zipPath = path.join(distDir, zipName);
+        console.log(\`Zipping directory: \${buildPath} to \${zipPath}\`);
 
-        // Find the main .exe file in the build output
-        let exeFile = null;
         try {
-            const files = fs.readdirSync(buildPath);
-            for (const file of files) {
-                if (file.toLowerCase().endsWith('.exe')) {
-                    exeFile = file;
-                    break;
-                }
-            }
-        } catch(e) {
-             ws.send(JSON.stringify({ type: 'build_error', error: 'Error reading build directory.', requestId }));
-             return;
+            await zipDirectory(buildPath, zipPath);
+            console.log('Zipping complete.');
+
+            ws.send(JSON.stringify({
+                type: 'build_complete',
+                fileName: zipName,
+                appName: finalAppName,
+                requestId,
+                downloadUrl: \`/download?file=\${encodeURIComponent(zipName)}\`
+            }));
+            console.log('Sent zip info to client.');
+
+            // Clean up build dir
+            await rimraf(buildPath);
+            console.log(\`Cleaned up build directory: \${buildPath}\`);
+
+            // Schedule zip cleanup
+            setTimeout(() => {
+                fs.unlink(zipPath, (err) => {
+                    if (!err) console.log(\`Temp zip removed: \${zipPath}\`);
+                });
+            }, 10 * 60 * 1000); // 10 minutes
+
+            // Also clean up old files
+            cleanupOldFiles(distDir);
+
+        } catch (err) {
+            console.error('Zipping or cleanup failed:', err);
+            ws.send(JSON.stringify({ type: 'build_error', error: 'Zipping the application failed.', requestId }));
         }
-       
-        if (!exeFile) {
-            const errorMessage = 'No .exe file found in build output.';
-            console.error(errorMessage);
-            ws.send(JSON.stringify({ type: 'build_error', error: errorMessage, requestId }));
-            return;
-        }
-
-        // Copy the exe to dist with a unique name
-        const exeName = \`\${finalAppName}_\${Date.now()}.exe\`;
-        const exeSrc = path.join(buildPath, exeFile);
-        const exeDest = path.join(distDir, exeName);
-        fs.copyFileSync(exeSrc, exeDest);
-        console.log(\`Copied EXE to: \${exeDest}\`);
-
-        ws.send(JSON.stringify({
-            type: 'build_complete',
-            exeFile: exeName,
-            appName: finalAppName,
-            requestId,
-            downloadUrl: \`/download?file=\${encodeURIComponent(exeName)}\`
-        }));
-        console.log('Sent EXE info to client.');
-
-        // Clean up build dir
-        await rimraf(buildPath);
-        console.log(\`Cleaned up build directory: \${buildPath}\`);
-
-        // Schedule exe cleanup
-        setTimeout(() => {
-            fs.unlink(exeDest, (err) => {
-                if (!err) console.log(\`Temp exe removed: \${exeDest}\`);
-            });
-        }, 10 * 60 * 1000); // 10 minutes
-
-        // Also clean up old exes
-        cleanupOldFiles(distDir);
     });
 }
 `;
@@ -294,12 +285,12 @@ const DIST_DIR = path.join(__dirname, 'dist');
 const PORT = 3002;
 
 const server = http.createServer((req, res) => {
-    // Example: /download?file=MyApp_123456789.exe
+    // Example: /download?file=MyApp_123456789.zip
     if (req.url.startsWith('/download?file=')) {
         const fileName = decodeURIComponent(req.url.split('=')[1] || '');
         
-        // Basic security check
-        if (path.normalize(fileName).includes('..') || !fileName.endsWith('.exe')) {
+        // Basic security check: only allow .zip files from the root of dist
+        if (path.normalize(fileName).includes('..') || !fileName.endsWith('.zip')) {
             res.writeHead(400);
             return res.end('Invalid request');
         }
@@ -311,7 +302,7 @@ const server = http.createServer((req, res) => {
         }
 
         res.writeHead(200, {
-            'Content-Type': 'application/octet-stream',
+            'Content-Type': 'application/zip',
             'Content-Disposition': \`attachment; filename="\${fileName}"\`,
             'Access-Control-Allow-Origin': '*' // Allow cross-origin requests
         });
@@ -323,7 +314,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, 'localhost', () => {
-    console.log(\`EXE download server running at http://localhost:\${PORT}\`);
+    console.log(\`Download server running at http://localhost:\${PORT}\`);
 });
 `;
 

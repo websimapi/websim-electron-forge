@@ -121,7 +121,8 @@ function handleManualBuildClick() {
         return;
     }
 
-    startBuild(url, platform, null); // Pass null for appName, bridge will use hostname
+    const appName = new URL(url).hostname;
+    startBuild(url, platform, appName);
 }
 
 function disableAllBuildButtons(disabled) {
@@ -176,7 +177,8 @@ function connectToBridge() {
                     targetClientId: room.clientId,
                     payload: { 
                         url: `http://localhost:3002${data.downloadUrl}`,
-                        appName: data.appName
+                        appName: data.appName,
+                        fileName: data.fileName
                     }
                 });
             }
@@ -311,7 +313,7 @@ function setupEventListeners() {
         if (type === 'build_complete') {
             updateStatus('Build complete! Your download is ready.', 100);
             downloadLink.href = payload.url;
-            downloadLink.download = `${payload.appName}.exe`;
+            downloadLink.download = payload.fileName || `${payload.appName}.zip`;
             downloadLinkContainer.classList.remove('hidden');
             disableAllBuildButtons(false);
         }
