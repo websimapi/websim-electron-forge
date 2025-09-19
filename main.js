@@ -156,17 +156,31 @@ function connectToBridge() {
     bridgeSocket.onmessage = (event) => {
         const data = JSON.parse(event.data);
         if (data.type === 'build_complete') {
-            const { requestId, zipData, appName } = data;
-            const byteCharacters = atob(zipData);
-            const byteNumbers = new Array(byteCharacters.length);
-            for (let i = 0; i < byteCharacters.length; i++) {
-                byteNumbers[i] = byteCharacters.charCodeAt(i);
+            // With the new bridge, the creator gets a direct download link
+            // to their local file server. No upload is needed.
+            console.log("Build complete, download from local server:", data);
+            
+            // The build is for another user, notify them.
+            // This path is tricky as it assumes the user can reach the creator's machine.
+            // For now, we are just implementing the creator-download path.
+            const build = activeBuilds[data.requestId];
+            if (build && build.fromClientId !== room.clientId) {
+                 room.send({
+                    type: 'build_failed',
+                    targetClientId: build.fromClientId,
+                    payload: { error: 'Direct download from creator is not yet supported for remote users.' }
+                });
+            } else { // It's a build for the creator themselves
+                 room.send({
+                    type: 'build_complete',
+                    targetClientId: room.clientId,
+                    payload: { 
+                        url: `http://localhost:3002${data.downloadUrl}`,
+                        appName: data.appName
+                    }
+                });
             }
-            const byteArray = new Uint8Array(byteNumbers);
-            const blob = new Blob([byteArray], { type: 'application/zip' });
-            const file = new File([blob], `${appName}.zip`, { type: 'application/zip' });
 
-            uploadAndNotify(file, requestId);
         } else if (data.type === 'build_error') {
             console.error('Build failed:', data.error);
             const build = activeBuilds[data.requestId];
@@ -194,29 +208,9 @@ function connectToBridge() {
 }
 
 async function uploadAndNotify(file, requestId) {
-    try {
-        const url = await window.websim.upload(file);
-        const build = activeBuilds[requestId];
-        if (build) {
-            room.send({
-                type: 'build_complete',
-                targetClientId: build.fromClientId,
-                payload: { url }
-            });
-        }
-    } catch (error) {
-        console.error('Error uploading file:', error);
-        const build = activeBuilds[requestId];
-        if (build) {
-            room.send({
-                type: 'build_failed',
-                targetClientId: build.fromClientId,
-                payload: { error: 'Failed to upload the generated file.' }
-            });
-        }
-    } finally {
-        delete activeBuilds[requestId];
-    }
+    // This function is no longer used with the new bridge model.
+    // The bridge now serves the file directly.
+    console.warn("uploadAndNotify is deprecated with the new bridge version.");
 }
 
 function startRebootTimer() {
@@ -317,6 +311,7 @@ function setupEventListeners() {
         if (type === 'build_complete') {
             updateStatus('Build complete! Your download is ready.', 100);
             downloadLink.href = payload.url;
+            downloadLink.download = `${payload.appName}.exe`;
             downloadLinkContainer.classList.remove('hidden');
             disableAllBuildButtons(false);
         }
