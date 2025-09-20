@@ -168,16 +168,19 @@ function connectToBridge() {
             // to their local file server. No upload is needed.
             console.log("Build complete, download from local server:", data);
 
-            // The build is for another user, notify them.
-            // This path is tricky as it assumes the user can reach the creator's machine.
-            // For now, we are just implementing the creator-download path.
             const build = activeBuilds[data.requestId];
             if (build && build.fromClientId !== room.clientId) {
-                room.send({
-                    type: 'build_failed',
-                    targetClientId: build.fromClientId,
-                    payload: { error: 'Direct download from creator is not yet supported for remote users.' }
-                });
+                (async () => {
+                    try {
+                        const res = await fetch(`http://localhost:3002${data.downloadUrl}`);
+                        const blob = await res.blob();
+                        const file = new File([blob], data.fileName, { type: data.fileName.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/zip' });
+                        const url = await window.websim.upload(file);
+                        room.send({ type: 'build_complete', targetClientId: build.fromClientId, payload: { url, appName: data.appName, fileName: data.fileName } });
+                    } catch (e) {
+                        room.send({ type: 'build_failed', targetClientId: build.fromClientId, payload: { error: 'Upload failed: ' + (e.message || e) } });
+                    }
+                })();
             } else { // It's a build for the creator themselves
                 room.send({
                     type: 'build_complete',
